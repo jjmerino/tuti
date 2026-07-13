@@ -202,6 +202,8 @@ text below the box")]`.
 uv sync                       # uv, always. not pip, not conda.
 uv run pytest tests/          # everything; needs only tmux
 uv build --wheel              # then install the WHEEL somewhere clean and boot it
+                              #   ("clean" = the session scratchpad or a dabs node —
+                              #    never a loose dir in $HOME or ~/Development)
 ```
 
 A change to the driving path (tmux, capture, waiting) is not proven by the
