@@ -115,6 +115,48 @@ def test_the_terminal_is_the_size_the_test_asked_for(tut):
     tut.wait_until(contains("30 100"))
 
 
+def test_attach_drives_a_pane_somebody_else_made(tmp_path):
+    """`attach` looks at an existing pane; it never owns one.
+
+    The "somebody else" here is a tmux server this test makes by hand — standing
+    in for the user's own — so the test proves the two promises that matter:
+    tuti can drive a pane it did not create, and letting go harms nothing.
+    """
+    import os
+    import subprocess
+
+    import tuti
+
+    sock = f"tuti-attach-test-{os.getpid()}"
+    tmux = f"tmux -f /dev/null -L {sock}"
+    subprocess.run(f"{tmux} new-session -d -s theirs -x 50 -y 10 sh", shell=True, check=True)
+    try:
+        tut = tuti.attach("theirs:0.0", socket=sock, cwd=str(tmp_path))
+
+        # Drive it: the marker only appears once the command has RUN (the typed
+        # line shows the unexpanded %s, so this cannot match its own echo).
+        tut.send_keys("printf 'attached-%s\\n' ok")
+        tut.wait_until(contains("attached-ok"))
+        assert tut.clip().size == (50, 10), "the clip reports THEIR size, not a default"
+
+        # The pane is not ours to manage.
+        with pytest.raises(tuti.NotOurPane):
+            tut.resize(80, 24)
+        with pytest.raises(tuti.NotOurPane):
+            tut.reset()
+
+        # Letting go closes nothing: their session survives our down().
+        tut.down()
+        alive = subprocess.run(f"{tmux} has-session -t theirs", shell=True)
+        assert alive.returncode == 0, "down() on an attached pane must not touch it"
+
+        # And attaching to nothing is an error, never a creation.
+        with pytest.raises(tuti.ShellError):
+            tuti.attach("no-such-session:0.0", socket=sock, cwd=str(tmp_path))
+    finally:
+        subprocess.run(f"{tmux} kill-server", shell=True)
+
+
 def test_nothing_tuti_records_carries_a_developer_path(demo):
     """A path typed at the pane is on the pane — and a golden of the pane is committed.
 

@@ -184,6 +184,24 @@ in `matchers/base.py`.
 | `tut.clip(bound=None, color=False)` | photograph the pane |
 | `clip.compare(key)` | assert it equals the approved golden, once |
 | `tut.down()` | close the terminal (the context manager does this for you) |
+| `tuti.attach("mysession:0.0")` | look at a pane that already exists — see below |
+
+## Attaching to a terminal you already have
+
+`tuti.attach(target)` points the same API at a pane on **your own tmux server**
+— for looking at a live machine, not for portable goldens:
+
+```python
+tut = tuti.attach("mysession:0.0")     # any tmux -t target; socket="..." for -L servers
+print(tut.clip().text)                  # what that pane shows right now
+tut.wait_until("build finished")
+```
+
+The pane stays yours, and tuti enforces it: `down()` closes nothing, and
+`resize()`/`reset()` raise `NotOurPane` rather than touch a terminal someone is
+using. `send_keys` works — but they are real keystrokes into a real session.
+Attaching to a pane that does not exist is an error; `attach` never creates
+anything.
 
 ## Where things live
 
