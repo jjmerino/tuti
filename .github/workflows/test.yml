@@ -1,0 +1,51 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # The claim tuti makes is not "the code contains no docker" — it is "tuti works on
+  # a machine that has only tmux". A unit test cannot prove that; only a machine with
+  # only tmux can. So the suite runs in a bare container where the ONLY thing
+  # installed on top of Python is tmux. Add a system dependency and this goes red.
+  tmux-and-nothing-else:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tmux, and only tmux
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends tmux
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Show what the machine has
+        run: |
+          tmux -V
+          for tool in docker podman bwrap curl git make gcc; do
+            command -v "$tool" >/dev/null && echo "present: $tool" || echo "absent : $tool"
+          done
+
+      - name: Install tuti from the built wheel, as a user would
+        run: |
+          pip install --quiet build
+          python -m build --wheel --outdir dist
+          pip install --quiet "$(ls dist/*.whl)" pytest
+        # From the WHEEL, not the source tree: the themes are package data read off
+        # disk at runtime, so a path that resolves in ./src can be missing from the
+        # built package. That failure only ever appears for someone who installed it.
+
+      - name: Run the suite
+        run: pytest tests/ -q
+
+  # The same suite where developers actually work.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: brew install tmux
+      - run: uv sync
+      - run: uv run pytest tests/ -q
