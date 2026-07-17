@@ -209,9 +209,8 @@ uv build --wheel              # then install the WHEEL somewhere clean and boot 
 A change to the driving path (tmux, capture, waiting) is not proven by the
 screen-parsing tests. Drive the demo TUI and show what it printed.
 
-**NEVER FORCE PUSH.** A pushed branch is shared history — to fix or update it, add
-a commit or merge `main` in. Amend only what has never left your machine. There is
-no `git push -f` here, not on a feature branch, not on your own PR, not ever.
+**NEVER FORCE PUSH.** Add a commit or merge `main` in; amend only what has never
+left your machine. Not on a feature branch, not on your own PR, not ever.
 
 **Install the wheel before believing it works.** tuti ships from a `src/` layout,
 so a test run imports from `./src` — where every module resolves whether or not the
