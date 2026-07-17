@@ -209,8 +209,17 @@ uv build --wheel              # then install the WHEEL somewhere clean and boot 
 A change to the driving path (tmux, capture, waiting) is not proven by the
 screen-parsing tests. Drive the demo TUI and show what it printed.
 
-**Install the wheel before believing it works.** The bundled themes are package
-data, and `tuti.start()` reads them off disk at runtime — so a path that resolves
-in the source tree can be missing from the built package, and the failure only
-appears for someone who typed `pip install tuti`. That is how the `source-file`
-bug above was found, and nothing in the repo would ever have caught it.
+**NEVER FORCE PUSH.** Add a commit or merge `main` in; amend only what has never
+left your machine. Not on a feature branch, not on your own PR, not ever.
+
+**Install the wheel before believing it works.** tuti ships from a `src/` layout,
+so a test run imports from `./src` — where every module resolves whether or not the
+wheel would have bundled it. The wheel is built from
+`[tool.hatch.build.targets.wheel]` (`packages = ["src/tuti"]`), and what it carries
+is not the same set of files as the source tree: a non-`.py` asset that isn't
+declared, or a wrong `packages` entry, is present on disk yet absent from the wheel,
+and that gap is invisible until someone installs the built package instead of
+running from the tree. Build the wheel,
+install it somewhere clean, and `import tuti` there — that is the only run that
+exercises the package as a user gets it, and nothing in the repo will catch a
+packaging bug for you.

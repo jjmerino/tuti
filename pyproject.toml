@@ -5,7 +5,12 @@ description = "Drive a TUI in a real terminal and compare what it drew against g
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Jose Joaquin Merino" }]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/jjmerino/tuti"
+Repository = "https://github.com/jjmerino/tuti"
 
 [dependency-groups]
 dev = ["pytest>=8"]

@@ -242,8 +242,24 @@ keys (`tests/tui/demo.py`), so they touch nothing and run anywhere tmux does.
 
 ## Install
 
+tuti is an **experimental project** and is not published to PyPI. Install it
+straight from the repository:
+
 ```bash
-uv add tuti
+uv add "git+https://github.com/jjmerino/tuti"
+```
+
+This pins your project to tuti's `main`. To hold a specific commit or tag instead —
+so an experimental change upstream can't move under you — append a ref:
+
+```bash
+uv add "git+https://github.com/jjmerino/tuti@<tag-or-commit>"
+```
+
+Plain `pip` works the same way:
+
+```bash
+pip install "git+https://github.com/jjmerino/tuti"
 ```
 
 Needs `tmux`. Nothing else.
