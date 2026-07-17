@@ -84,6 +84,9 @@ class Tut:
         self.save_runs = save_runs
         self._shell = shell
         self._size = size
+        #: Which pane the driving commands aim at. Tut owns its own; Attached
+        #: points this at somebody else's.
+        self._pane = PANE
         self._started = False
         # A PRIVATE tmux server, not the user's.
         #
@@ -201,8 +204,8 @@ class Tut:
         self._dirty()
         where = f"-c {shlex.quote(cwd)} " if cwd else ""
         self.sh.run(
-            f"{self._tmux} respawn-pane -k {where}-t {PANE} {shlex.quote(self._shell)} "
-            f"\\; clear-history -t {PANE}",
+            f"{self._tmux} respawn-pane -k {where}-t {self._pane} {shlex.quote(self._shell)} "
+            f"\\; clear-history -t {self._pane}",
             check=True,
         )
         return self.wait_until_settled()
@@ -254,9 +257,9 @@ class Tut:
         flag = "-l " if literal else ""
         # The text and the Enter go in as one tmux invocation: two would cost two
         # round-trips into the box, and the round-trip is what is expensive.
-        send = f"{self._tmux} send-keys -t {PANE} {flag}-- {shlex.quote(text)}"
+        send = f"{self._tmux} send-keys -t {self._pane} {flag}-- {shlex.quote(text)}"
         if enter:
-            send += f" \\; send-keys -t {PANE} Enter"
+            send += f" \\; send-keys -t {self._pane} Enter"
         self.trace.event("send_keys", keys=text, enter=enter, literal=literal)
         self._dirty()
         self.sh.run(send, check=True)
@@ -268,7 +271,7 @@ class Tut:
         joined = " ".join(shlex.quote(k) for k in keys)
         self.trace.event("press", keys=list(keys))
         self._dirty()
-        self.sh.run(f"{self._tmux} send-keys -t {PANE} {joined}", check=True)
+        self.sh.run(f"{self._tmux} send-keys -t {self._pane} {joined}", check=True)
         return self
 
     def wait_until(self, expected: Matchable, timeout: int = 3000, poll: int = 50) -> "Tut":
@@ -420,7 +423,7 @@ class Tut:
         replay in colour. Reading twice would double the cost of the only
         expensive thing tuti does.
         """
-        screen = self.sh.run(f"{self._tmux} capture-pane -p -e -t {PANE}", check=True).stdout.split("\n")
+        screen = self.sh.run(f"{self._tmux} capture-pane -p -e -t {self._pane}", check=True).stdout.split("\n")
         frame = "\n".join(screen).rstrip()
         # A poll loop reads the same unchanged screen many times over. Recording each
         # one bloats the trace and gives the replay long stretches of dead air to
@@ -429,3 +432,91 @@ class Tut:
             self._last_frame = frame
             self.trace.event("capture", screen=frame)
         return screen
+
+
+class NotOurPane(RuntimeError):
+    """An attached pane was asked to do something only tuti's own terminal may."""
+
+
+class Attached(Tut):
+    """A pane that already exists on YOUR tmux server — attached, never owned.
+
+    Everything observational works exactly as on a :class:`Tut`: ``clip``,
+    ``wait_until``, ``expect``, and — with care, they are real keystrokes into
+    your real session — ``send_keys`` and ``press``.
+
+    Everything lifecycle does not, because the pane's lifecycle is yours:
+    ``down()`` closes NOTHING, and ``resize``/``reset`` refuse outright. tuti
+    did not create this pane, so it does not get to destroy, respawn, or
+    reshape it.
+
+    Nothing here is pinned the way a test terminal is: the pane has your size,
+    your config, your running program. That makes ``clip()`` a faithful look at
+    your machine and ``compare()`` a shaky promise across machines — attach is
+    for looking, not for goldens meant to hold everywhere.
+    """
+
+    def __init__(
+        self,
+        sh: Shell,
+        *,
+        target: str,
+        socket: Optional[str] = None,
+        cwd: Path,
+        goldens: Path,
+        color: bool = False,
+        trace: Optional[Trace] = None,
+        save_runs: bool = False,
+    ):
+        super().__init__(
+            sh, cwd=cwd, goldens=goldens, color=color, trace=trace, save_runs=save_runs
+        )
+        self._pane = target
+        self._server_socket = socket
+        self._started = True  # it is not tuti's to start — it must already exist
+        probe = self.sh.run(
+            f"{self._tmux} display-message -p -t {shlex.quote(target)} "
+            "'#{pane_width} #{pane_height}'"
+        )
+        # Judged by its OUTPUT, not its exit code: `display-message -t <missing>`
+        # prints "can't find pane" to stderr and still exits 0 (tmux 3.5a). The
+        # only trustworthy sign of a real pane is that it has a width and a height.
+        try:
+            w, h = (int(n) for n in probe.stdout.split())
+        except ValueError:
+            raise ShellError(
+                f"no such pane to attach to: {target!r}"
+                + (f" on socket {socket!r}" if socket else " on the default tmux server")
+                + f"\n{probe.output.strip()}"
+            ) from None
+        self._size = (w, h)
+        self.trace.event("attach", target=target, cols=w, rows=h)
+
+    @property
+    def _tmux(self) -> str:
+        """The server the pane lives on — the user's own, unless a socket is named.
+
+        Deliberately NO ``-f /dev/null`` here: the server is already running
+        with the user's config, and that is the point. You are looking at THEIR
+        terminal, as it really is.
+        """
+        return "tmux" if self._server_socket is None else f"tmux -L {shlex.quote(self._server_socket)}"
+
+    def _open_terminal(self) -> None:
+        return  # already open — it is the user's
+
+    def down(self) -> None:
+        """Let go of the pane. Closes NOTHING — the pane was never tuti's."""
+        return
+
+    def resize(self, x: int, y: int) -> "Tut":
+        raise NotOurPane(
+            "this pane is not tuti's to resize — it is a real terminal someone is using. "
+            "For a terminal whose geometry a test controls, use tuti.start()."
+        )
+
+    def reset(self, cwd: Optional[str] = None) -> "Tut":
+        raise NotOurPane(
+            "this pane is not tuti's to respawn — killing what it is running would be "
+            "killing the user's program. For a disposable terminal, use tuti.start()."
+        )

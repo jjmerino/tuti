@@ -54,12 +54,15 @@ from .runs import (
     runs_root,
     saving_runs,
 )
-from .session import DEFAULT_SIZE, NeverAppeared, NeverSettled, Tut
+from .session import Attached, DEFAULT_SIZE, NeverAppeared, NeverSettled, NotOurPane, Tut
 from .trace import NullTrace, Trace
 
 __all__ = [
     "start",
+    "attach",
     "Tut",
+    "Attached",
+    "NotOurPane",
     "Clip",
     "Shell",
     "Result",
@@ -160,6 +163,59 @@ def start(
         env=env,
         color=color,
         shell=shell,
+        trace=tracer,
+        save_runs=saving,
+    )
+
+
+def attach(
+    target: str,
+    *,
+    socket: Optional[str] = None,
+    color: bool = False,
+    cwd: Optional[Union[str, Path]] = None,
+    goldens: Optional[Union[str, Path]] = None,
+    save_runs: Optional[bool] = None,
+) -> Attached:
+    """Look at — and, carefully, type into — a pane that already exists.
+
+    Where :func:`start` opens a terminal tuti owns, ``attach`` points the same
+    driving API at a pane on YOUR tmux server::
+
+        tut = tuti.attach("mysession:0.0")     # a pane on the default server
+        print(tut.clip().text)                  # what it is showing right now
+        tut.wait_until("build finished")
+
+    ``target`` is anything tmux accepts for ``-t``: ``"%3"``, ``"mysession:0.0"``,
+    ``"mysession"``. ``socket`` names a ``tmux -L`` socket when the pane is not
+    on the default server. It is an error if the pane does not exist — attach
+    never creates anything.
+
+    The pane stays yours. ``down()`` closes nothing, ``resize``/``reset`` raise
+    :class:`NotOurPane`, and ``send_keys`` are real keystrokes into a real
+    session. Clips reflect your terminal as it actually is — size, config and
+    all — which makes ``attach`` right for looking at a live machine and wrong
+    for goldens that must reproduce anywhere.
+
+    ``cwd``, ``goldens`` and ``save_runs`` mean what they mean in :func:`start`.
+    """
+    root = Path(cwd or os.environ.get(CWD_ENV) or Path.cwd()).resolve()
+    golden_dir = Path(goldens or os.environ.get(GOLDENS_ENV) or (root / "tuti")).resolve()
+
+    saving = save_runs if save_runs is not None else saving_runs()
+    tracer: Trace
+    if saving:
+        tracer = Trace(runs_root(golden_dir) / current_run_id() / "trace.jsonl")
+    else:
+        tracer = NullTrace()
+
+    return Attached(
+        Shell(shell="sh", cwd=root),
+        target=target,
+        socket=socket,
+        cwd=root,
+        goldens=golden_dir,
+        color=color,
         trace=tracer,
         save_runs=saving,
     )

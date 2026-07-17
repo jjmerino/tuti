@@ -92,6 +92,13 @@ ours. The `-f /dev/null` is not optional either: a private socket still reads th
 developer's `~/.tmux.conf`, and one `pane-border-status top` in it costs every
 pane a row — see the fourth lie below.
 
+**Attached panes are looked at, never managed.** `tuti.attach(target)` drives a
+pane on the USER'S tmux server, so ownership inverts: `down()` closes nothing,
+`resize`/`reset` raise `NotOurPane`, and nothing is pinned — the pane has the
+user's size and config, which is the point. Attach never creates a pane; a
+missing target is an error. Any future method on `Attached` must answer one
+question first: would this change a terminal a person is using?
+
 **The terminal is whatever the test declares, and nothing else.** No profiles, no
 themes, no preset light/dark terminals: a terminal is a ``size`` and an ``env``,
 both written in the user's code, and a golden lives at exactly the key the user
@@ -149,7 +156,7 @@ may depend on another project to run its own suite.
 All policy lives in `runs.py`; `shell.py` stays mechanical — it runs a command and
 reports what happened, and knows nothing about goldens, terminals, or tests.
 
-## tmux will lie to you, in four specific ways
+## tmux will lie to you, in five specific ways
 
 Every one of these shipped, and every one was invisible until a real terminal
 proved otherwise. If you touch the driving path, re-read them.
@@ -171,6 +178,11 @@ bar eats a row while it is visible, so `status off` must come BEFORE
 `resize-window`, or the pane ends up one short of the size the test asked for
 (`test_the_status_bar_is_off_before_the_window_is_sized` pins both).
 
+**`display-message -t <missing-target>` exits 0.** It prints "can't find pane"
+to stderr and reports success anyway (tmux 3.5a), so an exit-code check on a
+probe passes for a pane that does not exist. `Attached` judges the probe by its
+OUTPUT — a real pane has a width and a height — not by the code.
+
 **Raw mode turns off newline translation.** A TUI that calls `tty.setraw()` must
 emit `\r\n`; a bare `\n` drops a line without returning to column 0 and the whole
 screen draws diagonally. `tests/tui/demo.py` does this right — copy it.
@@ -190,6 +202,8 @@ text below the box")]`.
 uv sync                       # uv, always. not pip, not conda.
 uv run pytest tests/          # everything; needs only tmux
 uv build --wheel              # then install the WHEEL somewhere clean and boot it
+                              #   ("clean" = the session scratchpad or a dabs node —
+                              #    never a loose dir in $HOME or ~/Development)
 ```
 
 A change to the driving path (tmux, capture, waiting) is not proven by the
